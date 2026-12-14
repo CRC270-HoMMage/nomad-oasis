@@ -6,10 +6,12 @@
 #   /backend/       NOMAD backend (API, north, alive, ...) -- services.api_base_path
 #   /nomad-oasis/   Former base path, redirected/rewritten to the layout above
 #   /elab-tracker/  eLabFTW sample tracker -- not NOMAD, see its location below
+#   /elab-publication/  Publication crates from eLabFTW -- not NOMAD either
 #
-# Taken from the template with four local changes, each marked ⚠️ LOCAL below: forwarded
+# Taken from the template with five local changes, each marked ⚠️ LOCAL below: forwarded
 # headers in the sub_filter locations, NORTH over WireGuard, docs redirected to the official
-# site, and the tracker route. Merge future template versions of this file by hand.
+# site, and the routes of the tracker and of the publication crates. Merge future template
+# versions of this file by hand.
 #
 # ⚠️ Do NOT add a bare proxy_set_header to a location. nginx REPLACES the inherited set rather
 # than merging it, which silently drops Host, X-Forwarded-* and the Connection "" keep-alive
@@ -408,6 +410,34 @@ location ^~ /elab-tracker/ {
     proxy_hide_header X-Content-Type-Options;
     proxy_hide_header X-Frame-Options;
     proxy_hide_header Referrer-Policy;
+}
+
+# ⚠️ LOCAL: publication crates from eLabFTW -- NOT part of NOMAD. A separate compose project
+# (elab-publication-crate) that joins nomad_oasis_network as `elab-publication`.
+#
+# The path is passed through UNSTRIPPED; the app runs with SCRIPT_NAME=/elab-publication and
+# strips it itself. Keep `set` + `resolver`, as for the tracker: a literal host name would keep
+# this proxy from starting while the container is down.
+location ^~ /elab-publication/ {
+    # ⚠️ The address of a paper is its secret (/elab-publication/p/<secret>/).
+    access_log off;
+
+    resolver 127.0.0.11 valid=30s;
+    set $elab_publication http://elab-publication:5000;
+    proxy_pass $elab_publication;
+
+    # Uploads of up to 2 GiB go straight through, and crates are not collected in a file here
+    # first: both would fill the container's disk.
+    client_max_body_size 2g;
+    proxy_request_buffering off;
+    proxy_max_temp_file_size 0;
+
+    # The first view of a large paper fetches all its records; eLabFTW may take its time.
+    proxy_read_timeout 300s;
+
+    # One add_header here drops the server block's, on purpose: the app sends its own, stricter
+    # Referrer-Policy, and of two the browser follows the last.
+    add_header X-Frame-Options "DENY" always;
 }
 
 # ⚠️ LOCAL: NORTH runs on the GPU host (.102), reached over WireGuard -- `north` does not
