@@ -7,11 +7,12 @@
 #   /nomad-oasis/   Former base path, redirected/rewritten to the layout above
 #   /elab-tracker/  eLabFTW sample tracker -- not NOMAD, see its location below
 #   /elab-publication/  Publication crates from eLabFTW -- not NOMAD either
+#   /elab-export/   .eln exports from eLabFTW -- not NOMAD either
 #
-# Taken from the template with five local changes, each marked ⚠️ LOCAL below: forwarded
+# Taken from the template with six local changes, each marked ⚠️ LOCAL below: forwarded
 # headers in the sub_filter locations, NORTH over WireGuard, docs redirected to the official
-# site, and the routes of the tracker and of the publication crates. Merge future template
-# versions of this file by hand.
+# site, and the routes of the tracker, the publication crates and the .eln exports. Merge future
+# template versions of this file by hand.
 #
 # ⚠️ Do NOT add a bare proxy_set_header to a location. nginx REPLACES the inherited set rather
 # than merging it, which silently drops Host, X-Forwarded-* and the Connection "" keep-alive
@@ -434,6 +435,26 @@ location ^~ /elab-publication/ {
 
     # The first view of a large paper fetches all its records; eLabFTW may take its time.
     proxy_read_timeout 300s;
+
+    # One add_header here drops the server block's, on purpose: the app sends its own, stricter
+    # Referrer-Policy, and of two the browser follows the last.
+    add_header X-Frame-Options "DENY" always;
+}
+
+# ⚠️ LOCAL: .eln exports from eLabFTW -- NOT part of NOMAD. A separate compose project
+# (elab-eln-exporter) that joins nomad_oasis_network as `elab-export`.
+#
+# Passed through UNSTRIPPED (SCRIPT_NAME=/elab-export), and `set` + `resolver` as for the
+# tracker: a literal host name would keep this proxy from starting while the container is down.
+location ^~ /elab-export/ {
+    resolver 127.0.0.11 valid=30s;
+    set $elab_export http://elab-export:5000;
+    proxy_pass $elab_export;
+
+    # An export downloads every attachment from eLabFTW before its first byte is sent.
+    proxy_read_timeout 900s;
+    # ... and is not collected in a file here as well.
+    proxy_max_temp_file_size 0;
 
     # One add_header here drops the server block's, on purpose: the app sends its own, stricter
     # Referrer-Policy, and of two the browser follows the last.
